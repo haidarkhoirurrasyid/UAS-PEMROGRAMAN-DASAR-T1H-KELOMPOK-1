@@ -11,5 +11,4 @@
 | Anggota | Tugas Fitur |
 | :--- | :--- |
 | Haidar Khoirurrasyid | Setup Repo, Menu Utama, & Create |
-| Anggota 2 | Read & Search |
-| Anggota 3 | Update & Delete |
+| Anggota 2 | Read & Search |"?:"
