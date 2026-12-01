@@ -1,4 +1,5 @@
-# Project UAS Algoritma dan Pemrograman - [Kasir Brave Coffee]
+# Project UAS PEMROGRAMAN DASAR
+Algoritma dan Pemrograman - [Kasir Brave Coffee]
 
 ## Daftar Anggota Kelompok
 | Nama Lengkap | NIM | Akun GitHub |
