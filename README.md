@@ -1,4 +1,5 @@
-# Project UAS Algoritma dan Pemrograman - [Kasir Brave Coffee]
+# Project UAS PEMROGRAMAN DASAR
+Algoritma dan Pemrograman - [Kasir Brave Coffee]
 
 ## Daftar Anggota Kelompok
 | Nama Lengkap | NIM | Akun GitHub |
@@ -11,5 +12,5 @@
 | Anggota | Tugas Fitur |
 | :--- | :--- |
 | Haidar Khoirurrasyid | Setup Repo, Menu Utama, & Create |
-| Anggota 2 | Read & Search |
-| Anggota 3 | Update & Delete |
+| Febrin Juana Putri | Read & Search |
+| Farrel Abiyyu Putra Samudra | Update & Delete |
