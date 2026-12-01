@@ -333,3 +333,275 @@ async function menuKelolaMenu(): Promise<void> {
         }
     }
 }
+
+// =====================================================
+//  PESANAN: CREATE, READ, UPDATE, DELETE
+// =====================================================
+
+function hitungTotalHarga(items: ItemPesanan[]): number {
+    let total = 0;
+    for (const p of items) {
+        total += p.subtotal;
+    }
+    return total;
+}
+
+// Tabel item: dipakai untuk lihat pesanan, struk, dan riwayat
+function cetakTabelPesanan(items: ItemPesanan[]): void {
+    console.log(
+        `${"No".padEnd(4)}${"Item".padEnd(24)}${"Harga".padStart(10)}${"Qty".padStart(5)}${"Subtotal".padStart(12)}`
+    );
+    console.log("-".repeat(55));
+    items.forEach((p, i) => {
+        console.log(
+            `${String(i + 1).padEnd(4)}${p.namaProduk.padEnd(24)}${rupiah(p.harga).padStart(10)}${String(p.jumlah).padStart(5)}${rupiah(p.subtotal).padStart(12)}`
+        );
+    });
+    console.log("-".repeat(55));
+}
+
+// CREATE - tambah ke pesanan (jika sudah ada, jumlahnya ditambah)
+function tambahPesanan(idMenu: number, jumlah: number): void {
+    const menu = pilihMenu(idMenu);
+    if (!menu) {
+        console.log(`Menu dengan id ${idMenu} tidak tersedia.`);
+        return;
+    }
+    if (jumlah <= 0) {
+        console.log("Jumlah pesanan harus lebih dari 0.");
+        return;
+    }
+
+    // Jika produk sudah ada di pesanan, tambahkan jumlahnya
+    const ada = daftarPesanan.find((p) => p.idMenu === idMenu);
+    if (ada) {
+        ada.jumlah += jumlah;
+        ada.subtotal = ada.harga * ada.jumlah;
+    } else {
+        daftarPesanan.push({
+            idMenu: menu.idMenu,
+            namaProduk: menu.namaProduk,
+            harga: menu.harga,
+            jumlah,
+            subtotal: menu.harga * jumlah,
+        });
+    }
+    console.log(`+ ${menu.namaProduk} [${tentukanKategori(idMenu)}] x ${jumlah} = ${rupiah(menu.harga * jumlah)}`);
+}
+
+// Alur pemesanan untuk satu kategori (minuman atau makanan)
+async function pesanKategori(namaKategori: string, daftar: Menu[]): Promise<void> {
+    // Opsi TIDAK untuk kategori ini
+    if (!(await tanyaYaTidak(`\nMau pesan ${namaKategori}?`))) {
+        console.log(`Tidak memesan ${namaKategori}.`);
+        return;
+    }
+
+    if (daftar.length === 0) {
+        console.log(`Belum ada menu ${namaKategori}.`);
+        return;
+    }
+
+    while (true) {
+        console.log(`\n-- Pilihan ${namaKategori} --`);
+        for (const m of daftar) {
+            console.log(`${m.idMenu}. ${m.namaProduk} - ${rupiah(m.harga)}`);
+        }
+        console.log("0. Selesai / tidak pesan lagi");
+
+        const pilihan = await inputAngka("Pilih nomor menu: ", 0);
+        if (pilihan === 0) return; // keluar dari kategori ini
+
+        // Validasi: id harus termasuk dalam kategori yang sedang dipilih
+        if (!daftar.some((m) => m.idMenu === pilihan)) {
+            console.log(`Pilihan tidak valid. Pilih salah satu menu ${namaKategori}.`);
+            continue;
+        }
+
+        const jumlah = await inputAngka("Jumlah: ", 1);
+        tambahPesanan(pilihan, jumlah);
+    }
+}
+
+// READ
+function lihatPesanan(): void {
+    console.log("\n=== PESANAN SAAT INI ===");
+    if (daftarPesanan.length === 0) {
+        console.log("(belum ada pesanan)");
+        return;
+    }
+    cetakTabelPesanan(daftarPesanan);
+    console.log(`${"Total Biaya".padEnd(43)}${rupiah(hitungTotalHarga(daftarPesanan)).padStart(12)}`);
+}
+
+// UPDATE - ubah jumlah item
+async function ubahPesanan(): Promise<void> {
+    lihatPesanan();
+    if (daftarPesanan.length === 0) return;
+
+    const no = await inputAngka("Nomor item yang diubah (0 = batal): ", 0, daftarPesanan.length);
+    if (no === 0) return;
+
+    const item = daftarPesanan[no - 1];
+    if (item === undefined) return;
+    item.jumlah = await inputAngka(`Jumlah baru ${item.namaProduk} (sekarang ${item.jumlah}): `, 1);
+    item.subtotal = item.harga * item.jumlah;
+    console.log(`Jumlah diubah: ${item.namaProduk} x ${item.jumlah} = ${rupiah(item.subtotal)}`);
+}
+
+// DELETE - hapus satu item
+async function hapusPesanan(): Promise<void> {
+    lihatPesanan();
+    if (daftarPesanan.length === 0) return;
+
+    const no = await inputAngka("Nomor item yang dihapus (0 = batal): ", 0, daftarPesanan.length);
+    if (no === 0) return;
+
+    const item = daftarPesanan[no - 1];
+    if (item === undefined) return;
+    if (await tanyaYaTidak(`Hapus "${item.namaProduk}" dari pesanan?`)) {
+        daftarPesanan.splice(no - 1, 1);
+        console.log("Item dihapus dari pesanan.");
+    } else {
+        console.log("Penghapusan dibatalkan.");
+    }
+}
+
+// =====================================================
+//  PEMBAYARAN, STRUK, RIWAYAT
+// =====================================================
+
+function cetakStruk(t: Transaksi): void {
+    console.log("\n==================== BRAVE COFFEE =====================");
+    cetakTabelPesanan(t.daftarPesanan);
+    console.log(`${"Total Biaya".padEnd(43)}${rupiah(t.totalHarga).padStart(12)}`);
+    console.log(`${"Uang Bayar".padEnd(43)}${rupiah(t.uangBayar).padStart(12)}`);
+    console.log(`${"Kembalian".padEnd(43)}${rupiah(t.kembalian).padStart(12)}`);
+    console.log("=======================================================");
+    console.log("            Terima kasih");
+}
+
+// Mengembalikan true bila pembayaran berhasil
+async function bayar(): Promise<boolean> {
+    if (daftarPesanan.length === 0) {
+        console.log("Belum ada pesanan.");
+        return false;
+    }
+
+    const totalHarga = hitungTotalHarga(daftarPesanan);
+    lihatPesanan();
+
+    let uangBayar = 0;
+    while (true) {
+        uangBayar = await inputAngka("Uang bayar (0 = batal): ", 0);
+        if (uangBayar === 0) {
+            console.log("Pembayaran dibatalkan.");
+            return false;
+        }
+        if (uangBayar >= totalHarga) break;
+        console.log(`Uang kurang ${rupiah(totalHarga - uangBayar)}. Coba lagi.`);
+    }
+
+    const kembalian = uangBayar - totalHarga;
+    const transaksi: Transaksi = {
+        daftarPesanan: daftarPesanan.map((p) => ({ ...p })), // salinan item
+        totalHarga,
+        uangBayar,
+        kembalian,
+    };
+    riwayatTransaksi.push(transaksi);
+    cetakStruk(transaksi);
+
+    daftarPesanan = []; // kosongkan untuk pelanggan berikutnya
+    return true;
+}
+
+function tampilkanRiwayat(): void {
+    console.log("\n=== RIWAYAT TRANSAKSI ===");
+    if (riwayatTransaksi.length === 0) {
+        console.log("(belum ada transaksi)");
+        return;
+    }
+
+    let pendapatan = 0;
+    for (let i = 0; i < riwayatTransaksi.length; i++) {   // nested loop: transaksi -> item
+        const t = riwayatTransaksi[i];
+        if (t === undefined) continue;
+        console.log(`\nTransaksi No. ${i + 1}`);
+        cetakTabelPesanan(t.daftarPesanan);
+        console.log(`Total ${rupiah(t.totalHarga)} | Bayar ${rupiah(t.uangBayar)} | Kembalian ${rupiah(t.kembalian)}`);
+        pendapatan += t.totalHarga;
+    }
+    console.log(`\nJumlah transaksi : ${riwayatTransaksi.length}`);
+    console.log(`Total pendapatan : ${rupiah(pendapatan)}`);
+}
+
+// =====================================================
+//  MENU PESANAN & MENU UTAMA
+// =====================================================
+
+async function menuPesanan(): Promise<void> {
+    let kembali = false;
+    while (!kembali) {
+        console.log("\n===== PESANAN PELANGGAN =====");
+        console.log("1. Tambah pesanan        (Create)");
+        console.log("2. Lihat pesanan         (Read)");
+        console.log("3. Ubah jumlah pesanan   (Update)");
+        console.log("4. Hapus item pesanan    (Delete)");
+        console.log("5. Cari menu             (Search)");
+        console.log("6. Bayar");
+        console.log("0. Kembali");
+        const pilihan = await inputAngka("Pilih: ", 0, 6);
+
+        switch (pilihan) {
+            case 1:
+                tampilkanMenu(daftarMenu, "DAFTAR MENU");
+                await pesanKategori("Minuman", menuPerKategori("Minuman"));
+                await pesanKategori("Makanan", menuPerKategori("Makanan"));
+                lihatPesanan();
+                break;
+            case 2: lihatPesanan(); break;
+            case 3: await ubahPesanan(); break;
+            case 4: await hapusPesanan(); break;
+            case 5: await menuCari(); break;
+            case 6:
+                if (await bayar()) kembali = true; // selesai bayar -> kembali ke menu utama
+                break;
+            case 0: kembali = true; break;
+        }
+    }
+}
+
+async function main(): Promise<void> {
+    console.log("=== SELAMAT DATANG DI BRAVE COFFEE ===");
+
+    let jalan = true;
+    while (jalan) {
+        console.log("\n========== MENU UTAMA ==========");
+        console.log("1. Pesanan pelanggan");
+        console.log("2. Kelola menu");
+        console.log("3. Riwayat transaksi");
+        console.log("0. Keluar");
+        const pilihan = await inputAngka("Pilih: ", 0, 3);
+
+        switch (pilihan) {
+            case 1: await menuPesanan(); break;
+            case 2: await menuKelolaMenu(); break;
+            case 3: tampilkanRiwayat(); break;
+            case 0:
+                // nested if: cegah keluar bila masih ada pesanan belum dibayar
+                if (daftarPesanan.length > 0) {
+                    if (!(await tanyaYaTidak("Masih ada pesanan yang belum dibayar. Tetap keluar?"))) {
+                        break;
+                    }
+                }
+                jalan = false;
+                break;
+        }
+    }
+
+    console.log("Program selesai.");
+    rl.close();
+}
+
+main();
