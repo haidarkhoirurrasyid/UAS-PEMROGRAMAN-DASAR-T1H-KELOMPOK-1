@@ -1,13 +1,17 @@
 import * as readline from "readline/promises";
 
 // =====================================================
-//  APLIKASI KASIR BRAVE COFFEE
+//  APLIKASI KASIR BRAVE COFFEE (dengan pajak 10% per item)
 // =====================================================
+
+// Tarif pajak yang dikenakan pada setiap item pesanan
+const TARIF_PAJAK = 0.1; // 10%
+const LEBAR_STRUK = 71;
 
 // ===== Tipe data =====
 interface Menu {
     idMenu: number;       // identitas produk
-    kodeMenu: string;     // kode menu (M001, F001, ...)
+    kodeMenu: string;     // kode menu (D001, F001, ...)
     namaProduk: string;   // nama produk
     kategori: string;     // "Minuman" atau "Makanan"
     harga: number;        // harga produk
@@ -18,12 +22,16 @@ interface ItemPesanan {
     namaProduk: string;
     harga: number;
     jumlah: number;       // jumlah pesanan
-    subtotal: number;     // harga * jumlah
+    subtotal: number;     // harga * jumlah (sebelum pajak)
+    pajak: number;        // 10% dari subtotal
+    total: number;        // subtotal + pajak
 }
 
 interface Transaksi {
     daftarPesanan: ItemPesanan[];
-    totalHarga: number;
+    totalSubtotal: number; // jumlah semua subtotal (sebelum pajak)
+    totalPajak: number;    // jumlah semua pajak item
+    totalHarga: number;    // yang harus dibayar (subtotal + pajak)
     uangBayar: number;
     kembalian: number;
 }
@@ -45,7 +53,6 @@ let idBerikutnya = 7; // id untuk menu baru
 const KATEGORI: string[] = ["Minuman", "Makanan"];
 
 // ===== Logika pemilihan & pemisahan menu berdasarkan kategori =====
-// Kategori dibaca dari data menu (bukan rentang id) supaya menu baru hasil CRUD tetap terkelompok
 function tentukanKategori(idMenu: number): string {
     const menu = daftarMenu.find((m) => m.idMenu === idMenu);
     if (menu) {
@@ -55,12 +62,10 @@ function tentukanKategori(idMenu: number): string {
     }
 }
 
-// Mengambil menu per kategori (selalu terbaru setelah tambah / ubah / hapus)
 function menuPerKategori(kategori: string): Menu[] {
     return daftarMenu.filter((m) => m.kategori === kategori);
 }
 
-// Memilih menu dari daftar yang tersedia sesuai kategorinya
 function pilihMenu(idMenu: number): Menu | undefined {
     const kategori = tentukanKategori(idMenu);
 
@@ -70,8 +75,44 @@ function pilihMenu(idMenu: number): Menu | undefined {
         case "Makanan":
             return menuPerKategori("Makanan").find((m) => m.idMenu === idMenu);
         default:
-            return undefined; // id tidak ada di daftar menu
+            return undefined;
     }
+}
+
+// =====================================================
+//  PERHITUNGAN PAJAK
+// =====================================================
+
+// Pajak 10% dari subtotal, dibulatkan ke rupiah terdekat
+function hitungPajak(subtotal: number): number {
+    return Math.round(subtotal * TARIF_PAJAK);
+}
+
+// Hitung ulang subtotal, pajak, dan total sebuah item.
+// Dipanggil setiap kali harga atau jumlah item berubah.
+function hitungUlangItem(item: ItemPesanan): void {
+    item.subtotal = item.harga * item.jumlah;
+    item.pajak = hitungPajak(item.subtotal);
+    item.total = item.subtotal + item.pajak;
+}
+
+function hitungTotalSubtotal(items: ItemPesanan[]): number {
+    let total = 0;
+    for (const p of items) total += p.subtotal;
+    return total;
+}
+
+function hitungTotalPajak(items: ItemPesanan[]): number {
+    let total = 0;
+    for (const p of items) total += p.pajak;
+    return total;
+}
+
+// Total akhir yang harus dibayar pelanggan (subtotal + pajak semua item)
+function hitungTotalHarga(items: ItemPesanan[]): number {
+    let total = 0;
+    for (const p of items) total += p.total;
+    return total;
 }
 
 // =====================================================
@@ -85,7 +126,11 @@ function rupiah(n: number): string {
     return "Rp" + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
-// Meminta bilangan bulat dalam rentang [min, max] sampai valid
+// Satu baris ringkasan: label di kiri, nilai rata kanan
+function barisRingkasan(label: string, nilai: number): string {
+    return label.padEnd(LEBAR_STRUK - 14) + rupiah(nilai).padStart(14);
+}
+
 async function inputAngka(pesan: string, min: number, max: number = Number.MAX_SAFE_INTEGER): Promise<number> {
     while (true) {
         const teks = (await tanya(pesan)).trim();
@@ -99,7 +144,6 @@ async function inputAngka(pesan: string, min: number, max: number = Number.MAX_S
     }
 }
 
-// Meminta teks yang tidak boleh kosong
 async function inputTeks(pesan: string): Promise<string> {
     while (true) {
         const teks = (await tanya(pesan)).trim();
@@ -108,7 +152,6 @@ async function inputTeks(pesan: string): Promise<string> {
     }
 }
 
-// Pertanyaan 1. Ya / 2. Tidak
 async function tanyaYaTidak(pertanyaan: string): Promise<boolean> {
     console.log(pertanyaan);
     console.log("1. Ya");
@@ -117,7 +160,6 @@ async function tanyaYaTidak(pertanyaan: string): Promise<boolean> {
     return jawab === 1;
 }
 
-// Memilih kategori memakai switch
 async function pilihKategori(): Promise<string> {
     console.log("1. Minuman");
     console.log("2. Makanan");
@@ -131,7 +173,7 @@ async function pilihKategori(): Promise<string> {
     }
 }
 
-// Membuat kode menu otomatis: M001, M002, ... / F001, F002, ...
+// Membuat kode menu otomatis: D001, D002, ... / F001, F002, ...
 function buatKode(kategori: string): string {
     const awalan = kategori === "Minuman" ? "D" : "F";
     let terbesar = 0;
@@ -148,7 +190,6 @@ function buatKode(kategori: string): string {
 //  MENU: READ & SEARCH
 // =====================================================
 
-// READ - tampilkan menu dikelompokkan per kategori (nested loop)
 function tampilkanMenu(daftar: Menu[], judul: string): void {
     console.log(`\n=== ${judul} ===`);
     if (daftar.length === 0) {
@@ -166,9 +207,9 @@ function tampilkanMenu(daftar: Menu[], judul: string): void {
             }
         }
     }
+    console.log(`(Harga belum termasuk pajak ${TARIF_PAJAK * 100}%)`);
 }
 
-// SEARCH - cari berdasarkan nama/kode (tidak peka huruf besar-kecil)
 function cariNamaAtauKode(kataKunci: string): Menu[] {
     const k = kataKunci.toLowerCase();
     return daftarMenu.filter(
@@ -176,7 +217,6 @@ function cariNamaAtauKode(kataKunci: string): Menu[] {
     );
 }
 
-// SEARCH - submenu pencarian (switch)
 async function menuCari(): Promise<void> {
     console.log("\n--- CARI MENU ---");
     console.log("1. Berdasarkan nama / kode");
@@ -212,19 +252,17 @@ async function menuCari(): Promise<void> {
 //  MENU: CREATE, UPDATE, DELETE
 // =====================================================
 
-// CREATE
 async function tambahMenu(): Promise<void> {
     console.log("\n--- TAMBAH MENU ---");
     const nama = await inputTeks("Nama produk: ");
 
-    // validasi: nama tidak boleh kembar
     if (daftarMenu.some((m) => m.namaProduk.toLowerCase() === nama.toLowerCase())) {
         console.log("Menu dengan nama tersebut sudah ada.");
         return;
     }
 
     const kategori = await pilihKategori();
-    const harga = await inputAngka("Harga: ", 1);
+    const harga = await inputAngka("Harga (sebelum pajak): ", 1);
 
     const menuBaru: Menu = {
         idMenu: idBerikutnya++,
@@ -237,7 +275,6 @@ async function tambahMenu(): Promise<void> {
     console.log(`Menu ditambahkan: ${menuBaru.kodeMenu} - ${menuBaru.namaProduk} (${rupiah(menuBaru.harga)})`);
 }
 
-// UPDATE
 async function ubahMenu(): Promise<void> {
     tampilkanMenu(daftarMenu, "UBAH MENU");
     const id = await inputAngka("Masukkan id menu yang diubah (0 = batal): ", 0);
@@ -272,18 +309,17 @@ async function ubahMenu(): Promise<void> {
             break;
     }
 
-    // sinkronkan item pesanan yang memakai menu ini
+    // sinkronkan item pesanan yang memakai menu ini (pajak ikut dihitung ulang)
     for (const item of daftarPesanan) {
         if (item.idMenu === menu.idMenu) {
             item.namaProduk = menu.namaProduk;
             item.harga = menu.harga;
-            item.subtotal = item.harga * item.jumlah;
+            hitungUlangItem(item);
         }
     }
     console.log("Menu berhasil diubah.");
 }
 
-// DELETE
 async function hapusMenu(): Promise<void> {
     tampilkanMenu(daftarMenu, "HAPUS MENU");
     const id = await inputAngka("Masukkan id menu yang dihapus (0 = batal): ", 0);
@@ -302,7 +338,6 @@ async function hapusMenu(): Promise<void> {
     }
     if (await tanyaYaTidak(`Yakin hapus "${menu.namaProduk}"?`)) {
         daftarMenu.splice(indeks, 1);
-        // hapus juga dari pesanan yang sedang berjalan
         daftarPesanan = daftarPesanan.filter((p) => p.idMenu !== id);
         console.log("Menu berhasil dihapus.");
     } else {
@@ -310,7 +345,6 @@ async function hapusMenu(): Promise<void> {
     }
 }
 
-// Submenu kelola menu (switch di dalam loop)
 async function menuKelolaMenu(): Promise<void> {
     let kembali = false;
     while (!kembali) {
@@ -338,26 +372,28 @@ async function menuKelolaMenu(): Promise<void> {
 //  PESANAN: CREATE, READ, UPDATE, DELETE
 // =====================================================
 
-function hitungTotalHarga(items: ItemPesanan[]): number {
-    let total = 0;
-    for (const p of items) {
-        total += p.subtotal;
-    }
-    return total;
-}
-
 // Tabel item: dipakai untuk lihat pesanan, struk, dan riwayat
 function cetakTabelPesanan(items: ItemPesanan[]): void {
+    const pctPajak = `Pajak ${TARIF_PAJAK * 100}%`;
     console.log(
-        `${"No".padEnd(4)}${"Item".padEnd(24)}${"Harga".padStart(10)}${"Qty".padStart(5)}${"Subtotal".padStart(12)}`
+        `${"No".padEnd(4)}${"Item".padEnd(20)}${"Harga".padStart(10)}${"Qty".padStart(5)}` +
+        `${"Subtotal".padStart(11)}${pctPajak.padStart(10)}${"Total".padStart(11)}`
     );
-    console.log("-".repeat(55));
+    console.log("-".repeat(LEBAR_STRUK));
     items.forEach((p, i) => {
         console.log(
-            `${String(i + 1).padEnd(4)}${p.namaProduk.padEnd(24)}${rupiah(p.harga).padStart(10)}${String(p.jumlah).padStart(5)}${rupiah(p.subtotal).padStart(12)}`
+            `${String(i + 1).padEnd(4)}${p.namaProduk.padEnd(20)}${rupiah(p.harga).padStart(10)}${String(p.jumlah).padStart(5)}` +
+            `${rupiah(p.subtotal).padStart(11)}${rupiah(p.pajak).padStart(10)}${rupiah(p.total).padStart(11)}`
         );
     });
-    console.log("-".repeat(55));
+    console.log("-".repeat(LEBAR_STRUK));
+}
+
+// Ringkasan: subtotal, pajak, dan total yang harus dibayar
+function cetakRingkasan(items: ItemPesanan[]): void {
+    console.log(barisRingkasan("Subtotal (sebelum pajak)", hitungTotalSubtotal(items)));
+    console.log(barisRingkasan(`Total Pajak ${TARIF_PAJAK * 100}%`, hitungTotalPajak(items)));
+    console.log(barisRingkasan("Total Biaya", hitungTotalHarga(items)));
 }
 
 // CREATE - tambah ke pesanan (jika sudah ada, jumlahnya ditambah)
@@ -372,26 +408,32 @@ function tambahPesanan(idMenu: number, jumlah: number): void {
         return;
     }
 
-    // Jika produk sudah ada di pesanan, tambahkan jumlahnya
     const ada = daftarPesanan.find((p) => p.idMenu === idMenu);
     if (ada) {
         ada.jumlah += jumlah;
-        ada.subtotal = ada.harga * ada.jumlah;
+        hitungUlangItem(ada);
     } else {
-        daftarPesanan.push({
+        const itemBaru: ItemPesanan = {
             idMenu: menu.idMenu,
             namaProduk: menu.namaProduk,
             harga: menu.harga,
             jumlah,
-            subtotal: menu.harga * jumlah,
-        });
+            subtotal: 0,
+            pajak: 0,
+            total: 0,
+        };
+        hitungUlangItem(itemBaru);
+        daftarPesanan.push(itemBaru);
     }
-    console.log(`+ ${menu.namaProduk} [${tentukanKategori(idMenu)}] x ${jumlah} = ${rupiah(menu.harga * jumlah)}`);
+
+    const subtotal = menu.harga * jumlah;
+    const pajak = hitungPajak(subtotal);
+    console.log(
+        `+ ${menu.namaProduk} [${tentukanKategori(idMenu)}] x ${jumlah} = ${rupiah(subtotal)} + pajak ${rupiah(pajak)} = ${rupiah(subtotal + pajak)}`
+    );
 }
 
-// Alur pemesanan untuk satu kategori (minuman atau makanan)
 async function pesanKategori(namaKategori: string, daftar: Menu[]): Promise<void> {
-    // Opsi TIDAK untuk kategori ini
     if (!(await tanyaYaTidak(`\nMau pesan ${namaKategori}?`))) {
         console.log(`Tidak memesan ${namaKategori}.`);
         return;
@@ -410,9 +452,8 @@ async function pesanKategori(namaKategori: string, daftar: Menu[]): Promise<void
         console.log("0. Selesai / tidak pesan lagi");
 
         const pilihan = await inputAngka("Pilih nomor menu: ", 0);
-        if (pilihan === 0) return; // keluar dari kategori ini
+        if (pilihan === 0) return;
 
-        // Validasi: id harus termasuk dalam kategori yang sedang dipilih
         if (!daftar.some((m) => m.idMenu === pilihan)) {
             console.log(`Pilihan tidak valid. Pilih salah satu menu ${namaKategori}.`);
             continue;
@@ -431,7 +472,7 @@ function lihatPesanan(): void {
         return;
     }
     cetakTabelPesanan(daftarPesanan);
-    console.log(`${"Total Biaya".padEnd(43)}${rupiah(hitungTotalHarga(daftarPesanan)).padStart(12)}`);
+    cetakRingkasan(daftarPesanan);
 }
 
 // UPDATE - ubah jumlah item
@@ -445,8 +486,10 @@ async function ubahPesanan(): Promise<void> {
     const item = daftarPesanan[no - 1];
     if (item === undefined) return;
     item.jumlah = await inputAngka(`Jumlah baru ${item.namaProduk} (sekarang ${item.jumlah}): `, 1);
-    item.subtotal = item.harga * item.jumlah;
-    console.log(`Jumlah diubah: ${item.namaProduk} x ${item.jumlah} = ${rupiah(item.subtotal)}`);
+    hitungUlangItem(item);
+    console.log(
+        `Jumlah diubah: ${item.namaProduk} x ${item.jumlah} = ${rupiah(item.subtotal)} + pajak ${rupiah(item.pajak)} = ${rupiah(item.total)}`
+    );
 }
 
 // DELETE - hapus satu item
@@ -472,23 +515,26 @@ async function hapusPesanan(): Promise<void> {
 // =====================================================
 
 function cetakStruk(t: Transaksi): void {
-    console.log("\n==================== BRAVE COFFEE =====================");
+    console.log("\n" + "=".repeat(24) + " BRAVE COFFEE " + "=".repeat(LEBAR_STRUK - 38));
     cetakTabelPesanan(t.daftarPesanan);
-    console.log(`${"Total Biaya".padEnd(43)}${rupiah(t.totalHarga).padStart(12)}`);
-    console.log(`${"Uang Bayar".padEnd(43)}${rupiah(t.uangBayar).padStart(12)}`);
-    console.log(`${"Kembalian".padEnd(43)}${rupiah(t.kembalian).padStart(12)}`);
-    console.log("=======================================================");
-    console.log("            Terima kasih");
+    console.log(barisRingkasan("Subtotal (sebelum pajak)", t.totalSubtotal));
+    console.log(barisRingkasan(`Total Pajak ${TARIF_PAJAK * 100}%`, t.totalPajak));
+    console.log(barisRingkasan("Total Biaya", t.totalHarga));
+    console.log(barisRingkasan("Uang Bayar", t.uangBayar));
+    console.log(barisRingkasan("Kembalian", t.kembalian));
+    console.log("=".repeat(LEBAR_STRUK));
+    console.log("                          Terima kasih");
 }
 
-// Mengembalikan true bila pembayaran berhasil
 async function bayar(): Promise<boolean> {
     if (daftarPesanan.length === 0) {
         console.log("Belum ada pesanan.");
         return false;
     }
 
-    const totalHarga = hitungTotalHarga(daftarPesanan);
+    const totalSubtotal = hitungTotalSubtotal(daftarPesanan);
+    const totalPajak = hitungTotalPajak(daftarPesanan);
+    const totalHarga = hitungTotalHarga(daftarPesanan); // sudah termasuk pajak
     lihatPesanan();
 
     let uangBayar = 0;
@@ -504,7 +550,9 @@ async function bayar(): Promise<boolean> {
 
     const kembalian = uangBayar - totalHarga;
     const transaksi: Transaksi = {
-        daftarPesanan: daftarPesanan.map((p) => ({ ...p })), // salinan item
+        daftarPesanan: daftarPesanan.map((p) => ({ ...p })),
+        totalSubtotal,
+        totalPajak,
         totalHarga,
         uangBayar,
         kembalian,
@@ -512,7 +560,7 @@ async function bayar(): Promise<boolean> {
     riwayatTransaksi.push(transaksi);
     cetakStruk(transaksi);
 
-    daftarPesanan = []; // kosongkan untuk pelanggan berikutnya
+    daftarPesanan = [];
     return true;
 }
 
@@ -524,16 +572,22 @@ function tampilkanRiwayat(): void {
     }
 
     let pendapatan = 0;
-    for (let i = 0; i < riwayatTransaksi.length; i++) {   // nested loop: transaksi -> item
+    let pajakTerkumpul = 0;
+    for (let i = 0; i < riwayatTransaksi.length; i++) {
         const t = riwayatTransaksi[i];
         if (t === undefined) continue;
         console.log(`\nTransaksi No. ${i + 1}`);
         cetakTabelPesanan(t.daftarPesanan);
-        console.log(`Total ${rupiah(t.totalHarga)} | Bayar ${rupiah(t.uangBayar)} | Kembalian ${rupiah(t.kembalian)}`);
+        console.log(
+            `Subtotal ${rupiah(t.totalSubtotal)} | Pajak ${rupiah(t.totalPajak)} | Total ${rupiah(t.totalHarga)}`
+        );
+        console.log(`Bayar ${rupiah(t.uangBayar)} | Kembalian ${rupiah(t.kembalian)}`);
         pendapatan += t.totalHarga;
+        pajakTerkumpul += t.totalPajak;
     }
-    console.log(`\nJumlah transaksi : ${riwayatTransaksi.length}`);
-    console.log(`Total pendapatan : ${rupiah(pendapatan)}`);
+    console.log(`\nJumlah transaksi       : ${riwayatTransaksi.length}`);
+    console.log(`Total pajak terkumpul  : ${rupiah(pajakTerkumpul)}`);
+    console.log(`Total pendapatan       : ${rupiah(pendapatan)} (termasuk pajak)`);
 }
 
 // =====================================================
@@ -565,7 +619,7 @@ async function menuPesanan(): Promise<void> {
             case 4: await hapusPesanan(); break;
             case 5: await menuCari(); break;
             case 6:
-                if (await bayar()) kembali = true; // selesai bayar -> kembali ke menu utama
+                if (await bayar()) kembali = true;
                 break;
             case 0: kembali = true; break;
         }
@@ -589,7 +643,6 @@ async function main(): Promise<void> {
             case 2: await menuKelolaMenu(); break;
             case 3: tampilkanRiwayat(); break;
             case 0:
-                // nested if: cegah keluar bila masih ada pesanan belum dibayar
                 if (daftarPesanan.length > 0) {
                     if (!(await tanyaYaTidak("Masih ada pesanan yang belum dibayar. Tetap keluar?"))) {
                         break;
